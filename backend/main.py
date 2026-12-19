@@ -81,21 +81,6 @@ def _modern_and_glossary(hakubun, kakikudashi, input_mode=None):
         f_glossary = pool.submit(llm.glossary, hakubun, kakikudashi, **kw)
         return f_modern.result(), f_glossary.result()
 
-
-def _settle_quota_after_llm(event_key, modern, glossary):
-    """N184: kana / hentai 経路（LLM 出力だけが成果物）的配额精算。
-
-    現代語訳・語釈两者都被 Cost Guardrail（N140：单发 4000 字／日累计 500 回）
-    拒绝时，这条路径什么都没产出，退回预占。此前即使被拒也 commit，用户只拿到
-    原文＋错误占位却被扣全额。只要有一项产出就照旧 commit。引擎路径（書き下し文
-    已成立）不在范围——那边是转换成果的对价，维持 commit。
-    """
-    if llm.guardrail_rejected(modern, glossary):
-        db.release_quota(event_key)
-        return False
-    db.commit_quota(event_key)
-    return True
-
 # NIGHT-D4: 分段计时开关。默认关闭（不改变生产路径的性能与行为）；
 # 设 KANBUN_TIMING=1 后，每次 /api/kundoku 往 logger 打一行
 # `TIMING <request> <总ms> = engine X | merge X | kaeriten X | translate X | style X | glossary X | db X`
@@ -253,6 +238,20 @@ def hentai_kanbun_score(text: str) -> float:
     if n >= 20 and func == 0 and zhi_ye / n < 0.03:
         score += 1.0
     return score
+
+
+def detect_soro_bun(text: str) -> bool:
+    """N190a: 戦国候文前置闸。漢字主体・候連発の文書候文は kana 判定
+    （30%）にも hentai 打分にも掛からず引擎で碎ける。候密度>0.02、
+    または kana>0.02 かつ候≥2 で候文と判定し kana 経路へ回す。
+    吾妻鏡 hentai 样本の候密度最高 0.0145 は誤傷しない。"""
+    chars = [c for c in text if not c.isspace() and c not in "、。，．・「」『』（）！？―ー"]
+    n = len(chars)
+    if n < 20:
+        return False
+    soro = sum(1 for c in chars if c == "候")
+    kana = sum(1 for c in chars if ("\u3041" <= c <= "\u309f") or ("\u30a0" <= c <= "\u30ff"))
+    return soro / n > 0.02 or (kana / n > 0.02 and soro >= 2)
 
 
 def detect_hentai_kanbun(text: str) -> bool:
@@ -550,7 +549,7 @@ def kundoku(
 
     # NIGHT3: 假名白文分流——假名文学文本（竹取物語等）与假名占多数的
     # 训读体/明治文书（侯文）都不适用漢文訓読，不做二次插助词。
-    if detect_text_type(text) == "kana":
+    if detect_text_type(text) == "kana" or detect_soro_bun(text):
         # N84: ruby 夹注混入的白文会因假名占比超标被误判成假名文学
         # （N78 §8 交班点名的空 got 249 行根因）。含 ruby 夹注且能截出尾段纯汉文
         # 时只对尾段做转换（分段重跑）；尾段一句以内（≤8 字）时引擎插助词输出
@@ -631,7 +630,7 @@ def kundoku(
             db.release_quota(event_key)
             logger.exception("kundoku failed on kana text %r", text[:50])
             raise HTTPException(status_code=500, detail="訓読処理失敗: LLM 呼び出しエラー")
-        _settle_quota_after_llm(event_key, modern, glossary)
+        db.commit_quota(event_key)
         request_id = None
         t = _now_ms()
         try:
@@ -679,7 +678,7 @@ def kundoku(
             db.release_quota(event_key)
             logger.exception("kundoku failed on hentai text %r", text[:50])
             raise HTTPException(status_code=500, detail="訓読処理失敗: LLM 呼び出しエラー")
-        _settle_quota_after_llm(event_key, modern, glossary)
+        db.commit_quota(event_key)
         request_id = None
         t = _now_ms()
         try:
@@ -729,17 +728,6 @@ def kundoku(
     effective_chars = count_effective_chars(text)
     if effective_chars == 0:
         raise HTTPException(status_code=400, detail="text 有效字符为空（仅含空白），请先输入白文")
-    # N184: 跨主体 prev_request_id（N162 拒绝规则）改在预占之前判定。此前要到落库
-    # 那一步（commit 之后）才 400，被拒绝的请求也照扣全额；现在先弹掉，预占根本
-    # 不发生，引擎也不白跑。kana / hentai 分支落库时吞掉 ValueError，维持原样。
-    if req.prev_request_id is not None:
-        try:
-            db.check_prev_request_owner(
-                req.prev_request_id,
-                user_id=(int(subject_id) if subject_type == "user" else None),
-                guest_subject_id=(subject_id if subject_type == "guest_ip" else None))
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
     event_key, q_limit, q_used, q_reset = db.reserve_quota(subject_type, subject_id, effective_chars)
     if event_key is None:
         raise HTTPException(status_code=429, detail={
