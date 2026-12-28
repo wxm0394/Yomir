@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
-import { PrivacyPolicy, TermsOfUse } from './legal'
+import { PrivacyPolicy, TermsOfUse, TrustPage } from './legal'
 import { TourGuide, TOUR_DONE_KEY } from './tour'
 
 // N167: 上屏文案一律日语（代码注释保留中文）。后端返回的 detail / message / note / job error
@@ -501,7 +501,7 @@ function quotaDetailText(q: QuotaStatus | null, isMember: boolean): string {
 
 export default function App() {
   const [inputText, setInputText] = useState('')
-  const [legalView, setLegalView] = useState<'none' | 'privacy' | 'terms'>('none')
+  const [legalView, setLegalView] = useState<'none' | 'privacy' | 'terms' | 'trust'>('none')
   // N200: 初回訪問のみ使い方ガイドを自動表示（localStorage で既読管理、フッターから再表示可）
   const [tourOpen, setTourOpen] = useState(false)
   useEffect(() => {
@@ -2013,12 +2013,15 @@ export default function App() {
         <br />
         <button type="button" onClick={() => setTourOpen(true)}>使い方</button>
         {' / '}
+        <button type="button" onClick={() => setLegalView(legalView === 'trust' ? 'none' : 'trust')}>精度と限界</button>
+        {' / '}
         <button type="button" onClick={() => setLegalView(legalView === 'privacy' ? 'none' : 'privacy')}>プライバシーポリシー</button>
         {' / '}
         <button type="button" onClick={() => setLegalView(legalView === 'terms' ? 'none' : 'terms')}>利用規約</button>
       </footer>
       {legalView === 'privacy' && <PrivacyPolicy />}
       {legalView === 'terms' && <TermsOfUse />}
+      {legalView === 'trust' && <TrustPage />}
       <TourGuide open={tourOpen} onClose={() => setTourOpen(false)} />
     </div>
   )
