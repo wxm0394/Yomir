@@ -523,6 +523,8 @@ export default function App() {
   const [activeLine, setActiveLine] = useState<number | null>(null)
   const [highlight, setHighlight] = useState<string | null>(null)
   const [hakubun, setHakubun] = useState('')
+  // N204: 手動モード指定（auto=従来の自動判定）
+  const [mode, setMode] = useState<'auto' | 'kanbun' | 'hentai' | 'kana'>('auto')
   const [result, setResult] = useState<KundokuResult | null>(null)
   const [busy, setBusy] = useState(false)
   const [busySec, setBusySec] = useState(0)  // N198: 訓読待ち経過秒（卡死と区別）
@@ -911,6 +913,7 @@ export default function App() {
           text,
           ocr_hakubun: ocrHakubun,
           prev_request_id: lastRequestId,
+          mode,
         }),
       })
       const data = await res.json().catch(() => ({}))
@@ -1790,6 +1793,30 @@ export default function App() {
             placeholder={'OCR や貼り付けで得た白文がここに表示されます。修正してから「訓読」を押してください。'}
             rows={6}
           />
+          <div className="mode-row">
+            <span className="mode-label">テキストの種類：</span>
+            <label>
+              <input type="radio" name="kundoku-mode" value="auto"
+                checked={mode === 'auto'} onChange={() => setMode('auto')} />
+              自動判定
+            </label>
+            <label>
+              <input type="radio" name="kundoku-mode" value="kanbun"
+                checked={mode === 'kanbun'} onChange={() => setMode('kanbun')} />
+              漢文
+            </label>
+            <label>
+              <input type="radio" name="kundoku-mode" value="hentai"
+                checked={mode === 'hentai'} onChange={() => setMode('hentai')} />
+              変体漢文・万葉仮名
+            </label>
+            <label>
+              <input type="radio" name="kundoku-mode" value="kana"
+                checked={mode === 'kana'} onChange={() => setMode('kana')} />
+              候文・仮名文
+            </label>
+          </div>
+          <p className="muted small mode-hint">自動判定で誤る場合は、種類を指定して再実行してください。</p>
           <div className="row">
             <button onClick={runKundoku} disabled={busy || !hakubun.trim()}>
               {busy ? `訓読中…（${busySec}秒${busySec >= 20 ? '・LLM応答待ち' : ''}）` : '訓読'}

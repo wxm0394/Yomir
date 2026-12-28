@@ -140,6 +140,8 @@ class KundokuRequest(BaseModel):
     # 前端 runKundoku() 在 lastRequestId 为 null 时就是发 null，所以旧代码
     # 「第一次点重新訓読」必然失败。这里允许 None。
     prev_request_id: Optional[int] = None
+    # N204: 手動モード指定（auto=従来の自動判定）。auto 以外は分流判定を上書きする。
+    mode: str = "auto"  # "auto" | "kanbun" | "hentai" | "kana"
 
 
 class KundokuResponse(BaseModel):
@@ -550,6 +552,12 @@ def kundoku(
     if not text:
         raise HTTPException(status_code=400, detail="白文が空です。漢文を入力してください。")
 
+    # N204: 手動モード指定（auto=従来の自動判定）。分流判定の前に入力値を検証し、
+    # 許可値以外は 400（detail は N192b 口径の日本語）。
+    mode = req.mode
+    if mode not in ("auto", "kanbun", "hentai", "kana"):
+        raise HTTPException(status_code=400, detail="モード指定が不正です。")
+
     # N162: 解析主体——已登录会员按账号、未登录访客按 IP HMAC
     subject = get_client_subject(request)
     if subject is None:
@@ -570,12 +578,12 @@ def kundoku(
 
     # NIGHT3: 假名白文分流——假名文学文本（竹取物語等）与假名占多数的
     # 训读体/明治文书（侯文）都不适用漢文訓読，不做二次插助词。
-    if detect_text_type(text) == "kana" or detect_soro_bun(text):
+    if mode == "kana" or (mode == "auto" and (detect_text_type(text) == "kana" or detect_soro_bun(text))):
         # N84: ruby 夹注混入的白文会因假名占比超标被误判成假名文学
         # （N78 §8 交班点名的空 got 249 行根因）。含 ruby 夹注且能截出尾段纯汉文
         # 时只对尾段做转换（分段重跑）；尾段一句以内（≤8 字）时引擎插助词输出
         # 实测变差，退回白文直出。无尾段（真·假名文本）走下方 N169 路径（不转换、原文直出）。
-        tail = _ruby_tail_kanbun(text)
+        tail = _ruby_tail_kanbun(text) if mode == "auto" else None
         if tail:
             if len(tail) > _RUBY_TAIL_ECHO_MAX:
                 # N162: 配额预占——尾段进引擎前
@@ -679,13 +687,17 @@ def kundoku(
             glossary=glossary,
             request_id=request_id,
             text_type="kana",
-            note="仮名主体のテキストのため訓読変換は行わず、原文をそのまま表示し、現代語訳と語釈のみ提供しています。" + DISCLAIMER,
+            note=("仮名文として指定されたため訓読変換は行わず、原文をそのまま表示し、"
+                  "現代語訳と語釈のみ提供しています。"
+                  if mode == "kana" else
+                  "仮名主体のテキストのため訓読変換は行わず、原文をそのまま表示し、"
+                  "現代語訳と語釈のみ提供しています。") + DISCLAIMER,
         )
 
     # N170: 変体漢文/万葉仮名分流——kana 判定之后、引擎之前。命中时照 N169
     # kana 路径形状降级：kakikudashi 原文直出、現代語訳＋語釈走 LLM（hentai
     # 模式提示词）、配额预占/结算、落库；不生成返り点。text_type="hentai"。
-    if detect_hentai_kanbun(text):
+    if mode == "hentai" or (mode == "auto" and detect_hentai_kanbun(text)):
         effective_chars = count_effective_chars(text)
         if effective_chars == 0:
             raise HTTPException(status_code=400, detail="白文が空です（空白のみ）。漢文を入力してください。")
@@ -728,8 +740,11 @@ def kundoku(
             glossary=glossary,
             request_id=request_id,
             text_type="hentai",
-            note="変体漢文・万葉仮名と判定したため訓読変換は行わず、原文をそのまま表示し、"
-                 "現代語訳と語釈のみ提供しています。"
+            note=("変体漢文・万葉仮名として指定されたため訓読変換は行わず、原文をそのまま表示し、"
+                  "現代語訳と語釈のみ提供しています。"
+                  if mode == "hentai" else
+                  "変体漢文・万葉仮名と判定したため訓読変換は行わず、原文をそのまま表示し、"
+                  "現代語訳と語釈のみ提供しています。")
                  + ("万葉仮名の読み解析がタイムアウトしたため、現代語訳が"
                     "字面どおりの直訳になっている可能性があります。"
                     if any(g.get("source") in ("lexicon-fallback", "llm-error")
