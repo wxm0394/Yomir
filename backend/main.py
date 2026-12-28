@@ -1924,6 +1924,11 @@ async def ocr(file: UploadFile, request: Request = None):
         "status": "ok",
         "line_count": result["line_count"],
         "elapsed_sec": result["elapsed_sec"],
+        # N202: 行框与图片尺寸透传（.get 带默认——既有桩引擎没有这些键，直接下标会挂）
+        "lines": result.get("lines", []),
+        "line_boxes": result.get("line_boxes", []),
+        "image_width": result.get("image_width", 0),
+        "image_height": result.get("image_height", 0),
         "note": "NDL 古典籍 OCR-Lite（ndl-lab/ndlkotenocr-lite, CC BY 4.0）。白文可修改，请以原文为准。",
         "disclaimer": DISCLAIMER,
     }

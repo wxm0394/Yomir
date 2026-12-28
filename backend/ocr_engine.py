@@ -371,6 +371,8 @@ class OCREngine:
             "text": "\n".join(resultlines),
             "lines": resultlines,
             "line_boxes": [dict(b) for b in boxes],
+            "image_width": img_w,
+            "image_height": img_h,
             "line_count": len(resultlines),
             "junk_filtered": junk_count,
             "layout_filtered": layout_filtered,

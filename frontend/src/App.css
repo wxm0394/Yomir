@@ -634,3 +634,31 @@ button.chip:hover { background: #f3ead8; }
 .tour-step-count { color: #888; font-size: 0.8rem; margin: 0; }
 .tour-actions { display: flex; gap: 0.5rem; justify-content: flex-end; margin-top: 0.8rem; }
 .tour-actions button { margin-top: 0; }
+
+
+/* ===== N202: P0 三件 ===== */
+
+/* A 对照高亮：語釈・書き下し文の漢字クリックで同字強調 */
+.hl { background: #ffe08a; border-radius: 2px; }
+.kchar { cursor: pointer; }
+.gloss-btn { background: none; border: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.gloss-btn:hover { text-decoration: underline; }
+
+/* B OCR 行框对照：原図上の行枠オーバーレイ＋行リスト連動 */
+.imgwrap { position: relative; }
+.imgwrap img { display: block; width: 100%; }
+.ocrbox { position: absolute; border: 1px solid rgba(180,60,40,.55); cursor: pointer; box-sizing: border-box; }
+.ocrbox.active { background: rgba(255,224,138,.45); border-color: #b43c28; }
+.linerow.active { background: #fff3cf; }
+
+/* 追加上書き：語釈をボタン化しても印刷では従来どおりテキストとして出す（既存 print の button 非表示を .gloss-btn のみ復帰） */
+@media print {
+  .gloss-btn { display: inline !important; }
+}
+
+/* 追加上書き：≤900px は従来どおり img 自動幅＋高さ上限（画像を横に溢れさせない・引き伸ばさない）。
+   行枠は imgwrap 基準の百分比のため、imgwrap を画像の実幅に収めて対位を保つ。 */
+@media (max-width: 900px) {
+  .imgwrap { width: fit-content; max-width: 100%; }
+  .imgwrap img { width: auto; max-height: 260px; }
+}

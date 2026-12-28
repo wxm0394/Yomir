@@ -55,15 +55,15 @@ function parseKaeriten(line: string): KaeritenChar[] {
   return out
 }
 
-function KaeritenLine({ line }: { line: string }) {
+function KaeritenLine({ line, highlight }: { line: string; highlight?: string | null }) {
   const chars = parseKaeriten(line)
   return (
     <div className="vcol">
       {chars.map((c, idx) =>
         c.rt ? (
-          <ruby key={idx}>{c.base}<rt>{c.rt}</rt></ruby>
+          <ruby key={idx} className={highlight?.includes(c.base) ? 'hl' : undefined}>{c.base}<rt>{c.rt}</rt></ruby>
         ) : (
-          <ruby key={idx}>{c.base}<rt></rt></ruby>
+          <ruby key={idx} className={highlight?.includes(c.base) ? 'hl' : undefined}>{c.base}<rt></rt></ruby>
         ),
       )}
     </div>
@@ -98,26 +98,44 @@ function verticalBlocks(text: string): string[][] {
   return blocks
 }
 
-function VerticalKaeriten({ raw }: { raw: string }) {
+function VerticalKaeriten({ raw, highlight }: { raw: string; highlight?: string | null; onCharClick?: (ch: string) => void }) {
   const blocks = verticalBlocks(raw)
   return (
     <div className="vertical-stack">
       {blocks.map((cols, blockIdx) => (
         <div className="vertical" key={blockIdx}>
-          {cols.map((line, i) => <KaeritenLine key={i} line={line} />)}
+          {cols.map((line, i) => <KaeritenLine key={i} line={line} highlight={highlight} />)}
         </div>
       ))}
     </div>
   )
 }
 
-function VerticalPlain({ text }: { text: string }) {
+function VerticalPlain({ text, highlight, onCharClick }: { text: string; highlight?: string | null; onCharClick?: (ch: string) => void }) {
   const blocks = verticalBlocks(text)
   return (
     <div className="vertical-stack">
       {blocks.map((cols, blockIdx) => (
         <div className="vertical" key={blockIdx}>
-          {cols.map((line, i) => <div key={i} className="vcol">{line}</div>)}
+          {cols.map((line, i) => (
+            <div key={i} className="vcol">
+              {onCharClick
+                ? Array.from(line).map((ch, ci) =>
+                    /[\u3400-\u9fff\uf900-\ufaff]/.test(ch) ? (
+                      <span
+                        key={ci}
+                        className={'kchar' + (highlight && highlight.includes(ch) ? ' hl' : '')}
+                        onClick={() => onCharClick(ch)}
+                      >
+                        {ch}
+                      </span>
+                    ) : (
+                      ch
+                    ),
+                  )
+                : line}
+            </div>
+          ))}
         </div>
       ))}
     </div>
@@ -142,6 +160,10 @@ interface OcrResult {
   status: string
   note?: string
   line_count?: number
+  lines?: string[]
+  line_boxes?: { x: number; y: number; w: number; h: number; index?: number }[]
+  image_width?: number
+  image_height?: number
 }
 
 // D7: 批量 OCR 作业的进度快照（GET /api/ocr/batch/<job_id>）
@@ -495,6 +517,11 @@ export default function App() {
   const [ocrBusy, setOcrBusy] = useState(false)
   const [ocrHakubun, setOcrHakubun] = useState('')       // OCR 原始白文（纠错基线）
   const [ocrImgUrl, setOcrImgUrl] = useState('')         // 原图预览
+  // N202: 行框对照与对照高亮
+  const [ocrBoxes, setOcrBoxes] = useState<{ x: number; y: number; w: number; h: number; index?: number }[]>([])
+  const [ocrImgSize, setOcrImgSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 })
+  const [activeLine, setActiveLine] = useState<number | null>(null)
+  const [highlight, setHighlight] = useState<string | null>(null)
   const [hakubun, setHakubun] = useState('')
   const [result, setResult] = useState<KundokuResult | null>(null)
   const [busy, setBusy] = useState(false)
@@ -537,6 +564,7 @@ export default function App() {
   const [authOpen, setAuthOpen] = useState(false)
   const accountRef = useRef<HTMLDivElement>(null)
   const accountIconRef = useRef<HTMLButtonElement>(null)
+  const hakubunRef = useRef<HTMLTextAreaElement | null>(null)  // N202: 語釈クリックで白文の初出語を選択
 
   function scrollToId(id: string) {
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -563,6 +591,9 @@ export default function App() {
     setResult(null)
     setOcrNote('')
     setOcrImgUrl('')
+    setOcrBoxes([])
+    setOcrImgSize({ w: 0, h: 0 })
+    setActiveLine(null)
   }
 
   // N163：会话初始状态（/api/auth/me + /api/quota；失败不阻塞访客流程）
@@ -837,6 +868,9 @@ export default function App() {
       const res = await apiFetch('/api/ocr', { method: 'POST', body: fd })
       const data: OcrResult = await res.json()
       if (data.status === 'ok' && data.hakubun) {
+        setOcrBoxes(data.line_boxes ?? [])             // N202: 行框对照
+        setOcrImgSize({ w: data.image_width ?? 0, h: data.image_height ?? 0 })
+        setActiveLine(null)
         setHakubun(data.hakubun)
         setOcrHakubun(data.hakubun)                     // 纠错基线
         setOcrImgUrl(URL.createObjectURL(file))         // 行对照用原图
@@ -917,12 +951,14 @@ export default function App() {
         // N170: 変体漢文・万葉仮名——kakikudashi 为原文直出，
         // ③現代語訳/④語釈 上屏；红字说明未做訓読转换。
         setResult(data as KundokuResult)
+        setHighlight(null)  // N202: 新结果到达清高亮
         if (data.request_id) setLastRequestId(data.request_id)
         setErrMsg(HENTAI_NOTE + DISCLAIMER)
       } else if (data.text_type === 'kana') {
         // N169: 假名/訓読体文本也进 result——kakikudashi 为原文直出，
         // ③現代語訳/④語釈 上屏；红字说明不适用漢文訓読（未做訓読转换）。
         setResult(data as KundokuResult)
+        setHighlight(null)  // N202: 新结果到达清高亮
         if (data.request_id) setLastRequestId(data.request_id)
         // 后端 note（中文）不上屏——按返回形状区分三种情形：
         // ① 无返り点且 kakikudashi 与原文相同＝无尾段的假名/訓読体（N169：不转换、原文直出＋現代語訳/語釈）
@@ -937,6 +973,7 @@ export default function App() {
         setErrMsg(note + DISCLAIMER)
       } else {
         setResult(data)
+        setHighlight(null)  // N202: 新结果到达清高亮
         if (data.request_id) setLastRequestId(data.request_id)
         setErrMsg('')
       }
@@ -1003,6 +1040,9 @@ export default function App() {
               setOcrHakubun(text)
               setOcrImgUrl('')
             }
+            setOcrBoxes([])
+            setOcrImgSize({ w: 0, h: 0 })
+            setActiveLine(null)
             setOcrNote(`${BATCH_OCR_DONE_PREFIX}：${ok}／${s.total} 枚を処理し、所要 ${s.elapsed_sec} 秒でした。認識した白文を下の欄に反映しました。修正してから「訓読」を押してください。${DISCLAIMER}`)
           } else if (s.status === 'error') {
             setBatchErr(BATCH_OCR_FAILED)     // N167: 后端 s.error 原文不上屏
@@ -1167,6 +1207,102 @@ export default function App() {
     return parts.join('\n\n')
   }
 
+  // N202: 导出包（Markdown / TEI / JSON）——与 resultAsText 并列，复用 saveBlob
+  function exportTimestamp(): string {
+    return new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
+  }
+
+  function resultAsMarkdown(): string {
+    if (!result) return ''
+    const parts: string[] = []
+    parts.push('# 訓読帖 出力')
+    parts.push('## 白文\n' + (result.hakubun || '').trim())
+    parts.push('## 返り点付き原文\n' + (result.kaeriten_text_raw || result.kaeriten_text || '—').trim())
+    parts.push('## 書き下し文\n' + (result.kakikudashi || '—').trim())
+    parts.push('## 現代語訳\n' + ((result.modern || '（現代語訳なし）') as string).trim())
+    if (result.glossary.length > 0) {
+      parts.push('## 語釈\n' + result.glossary.map((g) => `- ${g.word}（${g.reading || ''}）：${g.meaning}`).join('\n'))
+    }
+    parts.push('> ' + DISCLAIMER)
+    return parts.join('\n\n')
+  }
+
+  function xmlEscape(s: string): string {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;')
+  }
+
+  function resultAsTei(): string {
+    if (!result) return ''
+    const items = result.glossary.map((g) => {
+      const pron = g.reading ? `<pron>${xmlEscape(g.reading)}</pron>` : ''
+      return `<item><term>${xmlEscape(g.word)}</term>${pron}<gloss>${xmlEscape(g.meaning ?? '')}</gloss></item>`
+    })
+    const lines = [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<TEI xmlns="http://www.tei-c.org/ns/1.0">',
+      '  <teiHeader>',
+      '    <fileDesc>',
+      '      <titleStmt><title>訓読帖 出力</title></titleStmt>',
+      '      <publicationStmt><p>kundokucho.com</p></publicationStmt>',
+      '      <sourceDesc><p>白文は利用者の入力</p></sourceDesc>',
+      '    </fileDesc>',
+      '  </teiHeader>',
+      '  <text>',
+      '    <body>',
+      `      <div type="hakubun"><p>${xmlEscape((result.hakubun || '').trim())}</p></div>`,
+      `      <div type="kaeriten"><p>${xmlEscape((result.kaeriten_text_raw || result.kaeriten_text || '—').trim())}</p></div>`,
+      `      <div type="kakikudashi"><p>${xmlEscape((result.kakikudashi || '—').trim())}</p></div>`,
+      `      <div type="modern"><p>${xmlEscape(((result.modern || '（現代語訳なし）') as string).trim())}</p></div>`,
+    ]
+    if (items.length > 0) {
+      lines.push(`      <list type="glossary">\n        ${items.join('\n        ')}\n      </list>`)
+    }
+    lines.push('    </body>', '  </text>', '</TEI>')
+    return lines.join('\n')
+  }
+
+  function resultAsJson(): string {
+    if (!result) return ''
+    const obj: Record<string, unknown> = {
+      hakubun: result.hakubun,
+      kaeriten_text: result.kaeriten_text_raw || result.kaeriten_text || '',
+      kakikudashi: result.kakikudashi,
+      modern: result.modern,
+      glossary: result.glossary,
+      text_type: result.text_type ?? null,
+      request_id: result.request_id ?? null,
+      disclaimer: DISCLAIMER,
+    }
+    if (ocrLines.length > 0) {
+      obj.ocr = {
+        lines: ocrLines,
+        line_boxes: ocrBoxes,
+        image_width: ocrImgSize.w,
+        image_height: ocrImgSize.h,
+      }
+    }
+    return JSON.stringify(obj, null, 2)
+  }
+
+  function downloadMarkdown() {
+    if (!result) return
+    saveBlob(new Blob([resultAsMarkdown()], { type: 'text/markdown;charset=utf-8' }),
+      'kundoku_' + exportTimestamp() + '.md')
+  }
+
+  function downloadTei() {
+    if (!result) return
+    saveBlob(new Blob([resultAsTei()], { type: 'application/xml;charset=utf-8' }),
+      'kundoku_' + exportTimestamp() + '.xml')
+  }
+
+  function downloadJson() {
+    if (!result) return
+    saveBlob(new Blob([resultAsJson()], { type: 'application/json;charset=utf-8' }),
+      'kundoku_' + exportTimestamp() + '.json')
+  }
+
   async function copyResult() {
     try {
       await navigator.clipboard.writeText(resultAsText())
@@ -1264,6 +1400,7 @@ export default function App() {
       })
       setLastRequestId(item.id)
     }
+    setHighlight(null)  // N202: 履歴復元時は高亮を解消
     setErrMsg('')
   }
 
@@ -1647,6 +1784,7 @@ export default function App() {
         <section className="card" id="hakubun-card">
           <h2>白文（編集可）</h2>
           <textarea
+            ref={hakubunRef}
             value={hakubun}
             onChange={(e) => setHakubun(e.target.value)}
             placeholder={'OCR や貼り付けで得た白文がここに表示されます。修正してから「訓読」を押してください。'}
@@ -1667,14 +1805,34 @@ export default function App() {
             <h2>行別対照（修正した行は強調表示されます。訓読は送信したテキストのみ再計算します）</h2>
             <div className="linecompare">
               <div className="imgcol">
-                {ocrImgUrl && <img src={ocrImgUrl} alt="元画像" />}
+                <div className="imgwrap">
+                  {ocrImgUrl && <img src={ocrImgUrl} alt="元画像" />}
+                  {ocrBoxes.length > 0 && ocrImgSize.w > 0 &&
+                    ocrBoxes.map((b, idx) => (
+                      <div
+                        key={idx}
+                        className={'ocrbox' + (idx === activeLine ? ' active' : '')}
+                        style={{
+                          left: `${(b.x / ocrImgSize.w) * 100}%`,
+                          top: `${(b.y / ocrImgSize.h) * 100}%`,
+                          width: `${(b.w / ocrImgSize.w) * 100}%`,
+                          height: `${(b.h / ocrImgSize.h) * 100}%`,
+                        }}
+                        onClick={() => setActiveLine(idx)}
+                      />
+                    ))}
+                </div>
               </div>
-              <div className="linescol">
+              <div className="linescol" onMouseLeave={() => setActiveLine(null)}>
                 {curLines.map((line, idx) => {
                   const orig = ocrLines[idx] ?? ''
                   const changed = line !== orig
                   return (
-                    <div key={idx} className={'linerow' + (changed ? ' changed' : '')}>
+                    <div
+                      key={idx}
+                      className={'linerow' + (changed ? ' changed' : '') + (idx === activeLine ? ' active' : '')}
+                      onMouseEnter={() => setActiveLine(idx)}
+                    >
                       <span className="lineno">{idx + 1}</span>
                       <span className="origline">{orig || '（新しい行）'}</span>
                       <textarea
@@ -1726,15 +1884,19 @@ export default function App() {
         <div className="row export-row">
           <button className="ghost" onClick={copyResult} disabled={!result}>コピー</button>
           <button className="ghost" onClick={downloadTxt} disabled={!result}>txt をダウンロード</button>
+          <button className="ghost" onClick={downloadMarkdown} disabled={!result}>Markdown</button>
+          <button className="ghost" onClick={downloadTei} disabled={!result}>TEI</button>
+          <button className="ghost" onClick={downloadJson} disabled={!result}>JSON</button>
           <button className="ghost" onClick={() => void downloadEpub()} disabled={!result?.request_id}>EPUB 出力</button>
           <button className="ghost" onClick={() => void downloadEpubRaw()} disabled={!hakubun.trim()}>白文 EPUB</button>
           <button className="ghost" onClick={printResult} disabled={!result}>印刷</button>
         </div>
+        {result && <p className="muted small">語釈や書き下し文の漢字を押すと、同じ字が強調されます。</p>}
         <div className="outputs">
           <div className="out">
             <h3>① 返り点付き原文</h3>
             {result ? (
-              <VerticalKaeriten raw={result.kaeriten_text_raw || result.kaeriten_text} />
+              <VerticalKaeriten raw={result.kaeriten_text_raw || result.kaeriten_text} highlight={highlight} />
             ) : (
               <pre>—</pre>
             )}
@@ -1742,7 +1904,15 @@ export default function App() {
           </div>
           <div className="out">
             <h3>② 書き下し文</h3>
-            {result?.kakikudashi ? <VerticalPlain text={result.kakikudashi} /> : <pre>—</pre>}
+            {result?.kakikudashi ? (
+              <VerticalPlain
+                text={result.kakikudashi}
+                highlight={highlight}
+                onCharClick={(ch) => setHighlight((h) => (h === ch ? null : ch))}
+              />
+            ) : (
+              <pre>—</pre>
+            )}
             <p className="muted small">{DISCLAIMER}</p>
           </div>
           <div className="out">
@@ -1756,8 +1926,21 @@ export default function App() {
               <ul className="glossary">
                 {result.glossary.map((g, i) => (
                   <li key={i}>
-                    {g.word}
-                    {g.reading ? `（${g.reading}）` : ''}： {g.meaning}
+                    <button
+                      type="button"
+                      className="gloss-btn"
+                      onClick={() => {
+                        setHighlight(g.word)
+                        const pos = hakubun.indexOf(g.word)
+                        if (pos >= 0) {
+                          hakubunRef.current?.focus()
+                          hakubunRef.current?.setSelectionRange(pos, pos + g.word.length)
+                        }
+                      }}
+                    >
+                      {g.word}
+                      {g.reading ? `（${g.reading}）` : ''}： {g.meaning}
+                    </button>
                   </li>
                 ))}
               </ul>
