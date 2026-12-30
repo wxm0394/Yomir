@@ -73,6 +73,9 @@ function KaeritenLine({ line, highlight }: { line: string; highlight?: string | 
 const VERTICAL_COLUMN_SIZE = 14
 const VERTICAL_BLOCK_COLUMNS = 5
 
+// N205: 末列が句末標点 1 token だけで独立列になるのを防ぐ（この集合の 1 文字なら前列へ併合）。
+const VERTICAL_TAIL_PUNCT = '。！？」』）】…・，、；：'
+
 function verticalBlocks(text: string): string[][] {
   const columns = text.replace(/\r/g, '').split('\n').filter((line) => line.trim() !== '')
     .flatMap((line) => {
@@ -91,6 +94,14 @@ function verticalBlocks(text: string): string[][] {
       }
       return parts
     })
+  // N205: 末列が句末標点 1 token だけなら前列へ併合（前列 15 token は許容・一般の切列ロジックは変更しない）。
+  if (columns.length >= 2) {
+    const last = columns[columns.length - 1]
+    if (last.length === 1 && VERTICAL_TAIL_PUNCT.includes(last)) {
+      columns[columns.length - 2] += last
+      columns.pop()
+    }
+  }
   const blocks: string[][] = []
   for (let i = 0; i < columns.length; i += VERTICAL_BLOCK_COLUMNS) {
     blocks.push(columns.slice(i, i + VERTICAL_BLOCK_COLUMNS))
@@ -438,7 +449,7 @@ const BOOK_IMPORT_FAILED = '一冊の取り込みに失敗しました。'
 // N169: 训读体/假名文不再空 modern/glossary，而是提供現代語訳＋語釈，
 // kakikudashi 为原文直出。红字文案改为与新行为一致的口径。
 const KANA_NOTE =
-  'かなを主とするテキスト（仮名文学・訓読体・侯文など）は漢文訓読の対象外のため、'
+  'かなを主とするテキスト（仮名文学・訓読体・候文など）は漢文訓読の対象外のため、'
   + '訓読変換は行いません（書き下し文は原文のまま表示）。代わりに現代語訳と語釈のみ表示しています。'
 const KANA_RUBY_KUNDOKU_NOTE =
   '白文に全角括弧のルビ注記が含まれているため、注記を除いた末尾部分のみを訓読しました。'
@@ -529,6 +540,7 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [busySec, setBusySec] = useState(0)  // N198: 訓読待ち経過秒（卡死と区別）
   const [errMsg, setErrMsg] = useState('')
+  const [notice, setNotice] = useState('')  // N205: 案内系メッセージ（緑）・errMsg の赤字スロットを占拠しない
   // NIGHT7: 历史翻回
   const [historyItems, setHistoryItems] = useState<HistoryItem[]>([])
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -891,6 +903,7 @@ export default function App() {
   }
 
   async function runKundoku() {
+    setNotice('')
     const text = hakubun.trim()
     if (!text) {
       setErrMsg('白文が空です。漢文を貼り付けるか、画像をアップロードするか、直接入力してください。')
@@ -1309,7 +1322,8 @@ export default function App() {
   async function copyResult() {
     try {
       await navigator.clipboard.writeText(resultAsText())
-      setErrMsg('クリップボードにコピーしました。')
+      setNotice('クリップボードにコピーしました。')
+      setErrMsg('')
     } catch {
       setErrMsg('コピーできませんでした（ブラウザーの許可設定をご確認ください）。')
     }
@@ -1824,6 +1838,7 @@ export default function App() {
             <button className="ghost" onClick={loadHistory}>履歴（前の結果を呼び出す）</button>
           </div>
           {errMsg && <p className="error">{errMsg}</p>}
+          {notice && <p className="notice">{notice}</p>}
         </section>
 
         {/* NIGHT7: 行別対照（OCR ↔ 手改） */}
@@ -1919,7 +1934,7 @@ export default function App() {
           <button className="ghost" onClick={printResult} disabled={!result}>印刷</button>
         </div>
         {result && <p className="muted small">語釈や書き下し文の漢字を押すと、同じ字が強調されます。</p>}
-        <div className="outputs">
+        <div className={'outputs' + (busy ? ' busy-dim' : '')}>
           <div className="out">
             <h3>① 返り点付き原文</h3>
             {result ? (
@@ -1944,7 +1959,7 @@ export default function App() {
           </div>
           <div className="out">
             <h3>③ 現代語訳</h3>
-            <pre className="placeholder">{result?.modern || '訓読すると、ここに現代語訳が表示されます。'}</pre>
+            <pre className={result?.modern ? undefined : 'placeholder'}>{result?.modern || '訓読すると、ここに現代語訳が表示されます。'}</pre>
             <p className="muted small">{DISCLAIMER}</p>
           </div>
           <div className="out">

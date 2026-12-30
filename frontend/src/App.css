@@ -145,7 +145,7 @@ button:disabled {
   font-size: 0.69rem;
   color: #2c1e0a;
   font-weight: bold;
-  ruby-position: over;
+  ruby-position: under;
   ruby-align: start;
   vertical-align: top;
   line-height: 1;
@@ -707,3 +707,9 @@ button.chip:hover { background: #f3ead8; }
     display: none !important;
   }
 }
+
+/* N205: コピー成功などの案内（赤字 errMsg とは別枠） */
+.notice { color: #2e6b30; }
+
+/* N205: 訓読中は旧結果を薄暗くして誤読・誤操作を防ぐ */
+.busy-dim { opacity: .45; pointer-events: none; transition: opacity .2s; }
