@@ -141,11 +141,12 @@ button:disabled {
   margin-left: 14px;
 }
 
+.vertical ruby { ruby-position: under; }
+
 .vertical ruby rt {
   font-size: 0.69rem;
   color: #2c1e0a;
   font-weight: bold;
-  ruby-position: under;
   ruby-align: start;
   vertical-align: top;
   line-height: 1;

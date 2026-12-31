@@ -22,9 +22,20 @@ def _read(path):
 
 
 def test_ruby_position_under_in_css():
-    """App.css: .vertical ruby rt の ruby-position が under（返り点は漢字左下）。"""
+    """App.css: ruby-position: under は .vertical ruby 容器に置く（N206）。
+
+    N205 では rt 側に書いたが、CSS Ruby 仕様では ruby-position は ruby 容器に
+    適用されるプロパティで、rt に書くと Chrome は無視する（返り点が右側のまま）。
+    """
     src = _read(CSS)
-    assert "ruby-position: under" in src, "ruby-position: under が消えた"
+    i = src.find(".vertical ruby rt")
+    assert i >= 0, ".vertical ruby rt 規則が見つからない"
+    j = src.find("}", i)
+    assert "ruby-position" not in src[i:j], "rt 規則内に ruby-position が残っている"
+    k = src.find(".vertical ruby {")
+    assert k >= 0, ".vertical ruby 容器規則が見つからない"
+    e = src.find("}", k)
+    assert "ruby-position: under" in src[k:e], "容器規則に ruby-position: under が無い"
     assert "ruby-position: over" not in src, "ruby-position: over が残っている"
 
 
