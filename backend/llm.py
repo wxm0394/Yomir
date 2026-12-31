@@ -533,6 +533,28 @@ def _salvage_glossary_entries(content: str) -> list:
     return entries
 
 
+def _apply_lexicon_override(entries, hits):
+    """N208: LLM 返答のうち語頭が詞庫ヒット語頭と完全一致する項目だけ、
+    reading/meaning を詞庫値で強制上書きする。
+
+    背景（2026-12-31 live 実測）：「…仍急度可被加下知者也」の語釈で、意味は
+    詞庫どおりなのに読みだけ LLM が「きゅうと」と改変した。根因：詞庫ヒット
+    （lexicon_lines）は prompt 参考でしかなく、LLM が読みを採用する保証が
+    ない。上書き範囲は glossary() が LLM に渡した命中集（find_in_lexicon2
+    max_hits=5）と同じ集合——語頭完全一致のみ。ヒット外の自創語頭（偽詞）は
+    原样保持（偽詞問題は N208 対応外）。entries / hits の空配列はそのまま
+    透過する。
+    """
+    by_word = {h["word"]: h for h in hits}
+    out = []
+    for e in entries:
+        h = by_word.get(e.get("word"))
+        if h:
+            e = {**e, "reading": h["reading"], "meaning": h["meaning"]}
+        out.append(e)
+    return out
+
+
 def glossary(hakubun: str, kakikudashi: str = "", input_mode: str = "kanbun", timeout_override: int = None) -> list:
     """語釈。无 key 时查 2562 条文语词库；查不到留空。
 
@@ -545,6 +567,8 @@ def glossary(hakubun: str, kakikudashi: str = "", input_mode: str = "kanbun", ti
     parse 都失败时抢救已写完整的词条，捞不到才返回错误项目。
     N185: kana 模式（仮名混じり文）下，离线词库的单汉字词条只匹配独立的汉字
     （「取」←「竹取」型部分一致误命中收窄）；kanbun / hentai 模式与提示词不变。
+    N208: 返答語頭が詞庫ヒット語頭と完全一致する項目は reading/meaning を詞庫値で
+    強制上書き（LLM が読みを改変する事故対策）；ヒット外の自創語頭は原样保持。
     """
     # N185: 仮名混じり文は漢字の連なりを一語とみなす——kana モードだけ有効
     lex_kw = {"isolate_single_kanji": True} if input_mode == "kana" else {}
@@ -589,7 +613,7 @@ def glossary(hakubun: str, kakikudashi: str = "", input_mode: str = "kanbun", ti
                 call_kw["timeout"] = max(1, round(remaining))
             content = _chat([{"role": "user", "content": prompt}], **call_kw).strip()
             try:
-                return _extract_json(content)
+                return _apply_lexicon_override(_extract_json(content), hits)
             except ValueError as e:
                 last_err = e
                 logger.warning(
@@ -602,7 +626,7 @@ def glossary(hakubun: str, kakikudashi: str = "", input_mode: str = "kanbun", ti
             logger.warning(
                 "glossary salvaged %d complete entries from truncated JSON (mode=%s)",
                 len(best_salvage), input_mode)
-            return best_salvage
+            return _apply_lexicon_override(best_salvage, hits)
         raise last_err
     except Exception as e:
         # N193: LLM 失敗で語釈欄を空にしない——計算済みの詞庫 hits に退化。
