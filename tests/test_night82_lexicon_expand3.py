@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from backend.glossary_lexicon import GLOSSARY_LEXICON  # noqa: E402
 from backend.glossary_lexicon_extra2 import (  # noqa: E402
     LEXICON_EXTRA2, LEXICON_EXTRA2_SOURCE, N191_RACE_WASH, N201_RONGO_GAKUJI,
-    find_in_lexicon2)
+    N207_CHUSEI_BUNSHO, find_in_lexicon2)
 
 N_BASE = 498  # N127 死条目 2 削除（old 209→207・core 500→498）
 N_N79 = 324
@@ -36,11 +36,13 @@ N_N137 = 3
 N_N175 = 290  # N175 Kaggle 語釈清洗 290 条
 N_N191 = 195  # N191 NEC ZCode race 池語釈清洗 195 条
 N_N201 = 3    # N201 論語・学而 3 条
-N_EXTRA = N_N79 + N_N80 + N_N82 + N_N89 + N_N129 + N_N132 + N_N137 + N_N175 + N_N191 + N_N201  # 2061
-N_TOTAL = N_BASE + N_EXTRA  # 2559
+N_N207 = 3    # N207 中世文書・候文語 3 条
+N_EXTRA = N_N79 + N_N80 + N_N82 + N_N89 + N_N129 + N_N132 + N_N137 + N_N175 + N_N191 + N_N201 + N_N207  # 2064
+N_TOTAL = N_BASE + N_EXTRA  # 2562
 
 _N191_WORDS = {w for w, _r, _m in N191_RACE_WASH}  # N191 race 池单汉字词条（≥2 字格式锁豁免）
 _N201_WORDS = {w for w, _r, _m in N201_RONGO_GAKUJI}  # N201 論語・学而（単漢字 慍 格式锁豁免）
+_N207_WORDS = {w for w, _r, _m in N207_CHUSEI_BUNSHO}  # N207 中世文書・候文語（単漢字 錐 格式锁豁免）
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _EXTRA2_PATH = os.path.join(ROOT, "backend", "glossary_lexicon_extra2.py")
@@ -55,8 +57,8 @@ def test_base_lexicon_unchanged_498():
 
 
 def test_extra2_size_and_total():
-    assert len(LEXICON_EXTRA2) == 2061
-    assert N_TOTAL == 2559
+    assert len(LEXICON_EXTRA2) == 2064
+    assert N_TOTAL == 2562
 
 
 def test_source_string_mentions_all_waves():
@@ -94,7 +96,7 @@ def test_n82_representative_entries_with_readings():
 def test_extra2_format():
     for e in LEXICON_EXTRA2:
         w, r, m = e.get("word"), e.get("reading"), e.get("meaning")
-        assert isinstance(w, str) and (len(w) >= 2 or w in _N191_WORDS or w in _N201_WORDS), "word 必须 ≥2 字（N191 race 池・N201 論語・学而 单汉字词条除外）: %r" % e
+        assert isinstance(w, str) and (len(w) >= 2 or w in _N191_WORDS or w in _N201_WORDS or w in _N207_WORDS), "word 必须 ≥2 字（N191 race 池・N201 論語・学而・N207 中世文書 单汉字词条除外）: %r" % e
         assert isinstance(r, str) and r.strip(), "reading 空: %r" % e
         assert isinstance(m, str) and m.strip(), "meaning 空: %r" % e
         assert e.get("kind") in ("content", "function"), "kind 不合法: %r" % e

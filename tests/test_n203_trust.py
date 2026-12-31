@@ -28,7 +28,7 @@ def test_trustpage_export_and_key_phrases():
     assert "export function TrustPage()" in src, "TrustPage 导出が消えた"
     for needle in [
         "精度と限界について",
-        "2,559 語",
+        "2,562 語",
         "ndlkotenocr-lite",
         "未公刊の史料",
         "support@kundokucho.com",

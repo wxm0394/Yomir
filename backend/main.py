@@ -242,6 +242,14 @@ _HENTAI_MARKERS = (
     (re.compile(r"身者"), 2.0),
     # 於+处所+成/在/生/坐：日式语序（純漢文作「成於/在於」，动词在於之前）
     (re.compile(r"於[^、，。]{1,4}(?:成|在|生|坐)"), 2.0),
+    # N207: 中世文書語彙标记（武家文書類）。44 字零假名の変体漢文样本
+    # （御教書・沙汰・下知・上洛・承及を含む）が soro 闸修正後も score 0 で
+    # 直出漏れするため追加。样本合计 7.0（≥閾値 4.5）；night170 golden 误报口径锁不变。
+    (re.compile(r"御教書"), 2.0),
+    (re.compile(r"沙汰"), 1.5),
+    (re.compile(r"下知"), 1.5),
+    (re.compile(r"上洛"), 1.0),
+    (re.compile(r"承及"), 1.0),
 )
 _HENTAI_THRESHOLD = 4.5
 
@@ -265,15 +273,17 @@ def hentai_kanbun_score(text: str) -> float:
 
 
 def detect_soro_bun(text: str) -> bool:
-    """N190a: 戦国候文前置闸。候密度>0.02、または kana>0.02 かつ候≥2
-    で候文と判定し kana 経路へ回す。吾妻鏡样本の候密度最高 0.0145 は誤傷しない。"""
+    """N190a: 戦国候文前置闸。候≥2 かつ候密度>0.02、または kana>0.02 かつ候≥2
+    で候文と判定し kana 経路へ回す。吾妻鏡样本の候密度最高 0.0145 は誤傷しない。
+    N207: 候 1 字のみ（44 字零假名の変体漢文御教書样本など）で密度分支が誤発火
+    していたため、密度分支にも soro>=2 を要求（night190a 战国候文样本候≥6 不变）。"""
     chars = [c for c in text if not c.isspace() and c not in "、。，．・「」『』（）！？―ー"]
     n = len(chars)
     if n < 20:
         return False
     soro = sum(1 for c in chars if c == "候")
     kana = sum(1 for c in chars if ("\u3041" <= c <= "\u309f") or ("\u30a0" <= c <= "\u30ff"))
-    return soro / n > 0.02 or (kana / n > 0.02 and soro >= 2)
+    return (soro >= 2 and soro / n > 0.02) or (kana / n > 0.02 and soro >= 2)
 
 
 def detect_hentai_kanbun(text: str) -> bool:
@@ -577,7 +587,7 @@ def kundoku(
     seg = collections.defaultdict(float)
 
     # NIGHT3: 假名白文分流——假名文学文本（竹取物語等）与假名占多数的
-    # 训读体/明治文书（侯文）都不适用漢文訓読，不做二次插助词。
+    # 训读体/明治文书（候文）都不适用漢文訓読，不做二次插助词。
     if mode == "kana" or (mode == "auto" and (detect_text_type(text) == "kana" or detect_soro_bun(text))):
         # N84: ruby 夹注混入的白文会因假名占比超标被误判成假名文学
         # （N78 §8 交班点名的空 got 249 行根因）。含 ruby 夹注且能截出尾段纯汉文

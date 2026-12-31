@@ -33,8 +33,9 @@ N_N137 = 3
 N_N175 = 290  # N175 Kaggle 語釈清洗 290 条
 N_N191 = 195  # N191 NEC ZCode race 池語釈清洗 195 条
 N_N201 = 3    # N201 論語・学而 3 条
-N_EXTRA = N_N79 + N_N80 + N_N82 + N_N89 + N_N129 + N_N132 + N_N137 + N_N175 + N_N191 + N_N201  # 2061
-N_TOTAL = 498 + N_EXTRA  # 2559
+N_N207 = 3    # N207 中世文書・候文語 3 条
+N_EXTRA = N_N79 + N_N80 + N_N82 + N_N89 + N_N129 + N_N132 + N_N137 + N_N175 + N_N191 + N_N201 + N_N207  # 2064
+N_TOTAL = 498 + N_EXTRA  # 2562
 
 _N191_WORDS = {w for w, _r, _m in N191_RACE_WASH}  # N191 race 池单汉字词条（双证据门豁免）
 
@@ -51,8 +52,8 @@ def test_base_lexicon_unchanged_498():
 
 
 def test_extra2_size_and_total():
-    assert len(LEXICON_EXTRA2) == 2061
-    assert N_TOTAL == 2559
+    assert len(LEXICON_EXTRA2) == 2064
+    assert N_TOTAL == 2562
 
 
 def test_source_string_mentions_all_waves():

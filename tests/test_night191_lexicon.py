@@ -27,9 +27,9 @@ N191_WORDS = [w for w, r, m in N191_RACE_WASH]
 
 def test_n191_counts():
     assert len(N191_RACE_WASH) == N_N191   # race 池 262 条清洗后入库
-    assert len(LEXICON_EXTRA2) == 2061     # 2058＋N201 3
-    assert len(_ORDERED_ALL) == 2559       # 全库＝本体 498＋extra2 2061
-    assert len({e["word"] for e in _ORDERED_ALL}) == 2559   # 词头全唯一
+    assert len(LEXICON_EXTRA2) == 2064     # 2058＋N201 3＋N207 3
+    assert len(_ORDERED_ALL) == 2562       # 全库＝本体 498＋extra2 2064
+    assert len({e["word"] for e in _ORDERED_ALL}) == 2562   # 词头全唯一
 
 
 def test_n191_backfill_10_in_lexicon():
