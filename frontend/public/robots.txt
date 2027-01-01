@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://kundokucho.com/sitemap.xml
