@@ -955,6 +955,11 @@ export default function App() {
           )
           const q = await fetchQuota()
           setQuota(q)
+        } else if (res.status === 400 && typeof data.detail === 'string' && data.detail) {
+          // N211: 服务端 400 detail（日语字符串）优先原样上屏——此前所有 400
+          // 都被写译成「白文が空か…」，真实原因（跨主体 prev 等）看不到。
+          // detail 缺失或非字符串时回落到既有映射文案。
+          setErrMsg(data.detail)
         } else {
           setErrMsg(httpErrorMessage('kundoku', res.status))
         }

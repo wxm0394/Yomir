@@ -12,7 +12,7 @@ test_night162_quota.py — N162 配额管理与资源授权自动化测试。
 7. UTC 午夜跨周期独立计数与重置。
 8. 引擎异常回滚：/api/kundoku 抛错自动释放配额预占。
 9. 内存 Jobs（OCR Batch 与 Book Import）Owner 隔离：跨主体查询/取消隐藏存在性返回 404。
-10. EPUB 导出与 History 主体隔离及 prev_request_id 跨主体引用拒绝。
+10. EPUB 导出与 History 主体隔离及 prev_request_id 跨主体引用拒绝（N211 起改为忽略置 None）。
 11. OCR 上传限制：单文件 20MB、批次 20 张、IP 限速 10 次/分。
 """
 import concurrent.futures
@@ -384,7 +384,9 @@ def test_history_and_epub_owner_isolation(client, subjects):
     assert "不属于当前主体" in epub_b.json()["detail"]
 
 
-def test_cross_subject_prev_request_id_rejected(client, subjects):
+def test_cross_subject_prev_request_id_ignored(client, subjects):
+    """N211: 跨主体 prev_request_id 不再 400 拒绝——预检失败置 None 继续，
+    请求照常 200 落库，B 的新记录不指向 A 的记录（主体隔离仍成立）。"""
     h_a = {"x-test-subject": "guest_ip:prevA"}
     h_b = {"x-test-subject": "guest_ip:prevB"}
 
@@ -392,13 +394,16 @@ def test_cross_subject_prev_request_id_rejected(client, subjects):
     res_a = client.post("/api/kundoku", json={"text": "王顧左右而言他"}, headers=h_a)
     req_id_a = res_a.json()["request_id"]
 
-    # B 试图把 prev_request_id 设为 A 的 req_id_a -> 400 拒绝
+    # B 把 prev_request_id 设为 A 的 req_id_a -> N211 起忽略并继续
     res_b = client.post("/api/kundoku", json={
         "text": "孟子見梁惠王",
         "prev_request_id": req_id_a
     }, headers=h_b)
-    assert res_b.status_code == 400
-    assert "prev_request_id 跨主体引用被拒绝" in res_b.json()["detail"]
+    assert res_b.status_code == 200, res_b.text
+    assert res_b.json()["request_id"] is not None
+    # B 的最新记录不指向 A 的记录（prev 被置 None）
+    h = client.get("/api/history?limit=5", headers=h_b).json()["items"]
+    assert h[0]["prev_request_id"] is None
 
 
 # ---------------------------------------------------------------------------

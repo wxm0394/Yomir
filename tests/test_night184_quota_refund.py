@@ -5,7 +5,7 @@
 向端点抛异常——modern_translate 返回 "LLM 呼び出し失敗: …"、glossary 返回
 source="llm-error" 项，/api/kundoku 照常 commit_quota。于是 kana / hentai 分支
 （唯一成果物就是 LLM 输出）被护栏拒绝的请求也扣全额；引擎分支的跨主体
-prev_request_id 要到落库（commit 之后）才 400，同样照扣。
+prev_request_id 要到落库（commit 之后）才 400，同样照扣（N211 起跨主体改为预检置 None 继续，见 7）。
 
 测试范围：
 1. llm.guardrail_rejected 判定表（两项皆被护栏拒绝才算）。
@@ -15,7 +15,7 @@ prev_request_id 要到落库（commit 之后）才 400，同样照扣。
 4. 片面产出（只拒一项，含 499→500 并发边界）→ 照旧 commit。
 5. 非 guardrail 的 LLM 失败 → 维持 commit（N184 范围边界）。
 6. 引擎分支：書き下し文已成立，LLM 被护栏拒绝仍 commit（对价是转换成果）。
-7. 跨主体 prev_request_id 在预占之前 400：不预占、不调引擎、不扣配额。
+7. 跨主体 prev_request_id：N211 起预检失败置 None，照常 200 并扣自身配额。
 8. db.check_prev_request_owner 与 save_kundoku 规则一致（含旧无主体记录）。
 """
 import datetime
@@ -347,10 +347,12 @@ def test_engine_branch_guardrail_rejected_still_commits(client, subjects, monkey
 
 
 # ---------------------------------------------------------------------------
-# 7. 跨主体 prev_request_id：预占之前 400
+# 7. 跨主体 prev_request_id：N211 起置 None 继续，照常 200 并扣自身配额
 # ---------------------------------------------------------------------------
 
-def test_cross_subject_prev_request_id_rejected_before_reserve(client, subjects):
+def test_cross_subject_prev_request_id_ignored_and_charged(client, subjects):
+    """N211: 预检失败就地置 None——请求照常 200 落库，B 按自身文本
+    正常预占/commit；A 的账目不动。"""
     h_a = {"x-test-subject": "guest_ip:n184_prevA"}
     h_b = {"x-test-subject": "guest_ip:n184_prevB"}
 
@@ -360,21 +362,19 @@ def test_cross_subject_prev_request_id_rejected_before_reserve(client, subjects)
     a_before = db.get_quota_status("guest_ip", "n184_prevA")
     a_events = len(_events("guest_ip", "n184_prevA"))
 
-    with mock.patch("backend.main._kundoku_result_for",
-                    side_effect=AssertionError("engine must not run")) as kf:
-        res_b = client.post("/api/kundoku", json={
-            "text": "楚人有鬻楯與矛者。",
-            "prev_request_id": rid_a,
-        }, headers=h_b)
+    n = db.count_effective_chars("楚人有鬻楯與矛者。")
+    res_b = client.post("/api/kundoku", json={
+        "text": "楚人有鬻楯與矛者。",
+        "prev_request_id": rid_a,
+    }, headers=h_b)
 
-    assert res_b.status_code == 400
-    assert "prev_request_id 跨主体引用被拒绝" in res_b.json()["detail"]
-    kf.assert_not_called()
+    assert res_b.status_code == 200, res_b.text
+    assert res_b.json()["request_id"] is not None
 
     st_b = db.get_quota_status("guest_ip", "n184_prevB")
-    assert st_b["committed"] == 0
+    assert st_b["committed"] == n
     assert st_b["reserved"] == 0
-    assert _events("guest_ip", "n184_prevB") == []          # 连预占都没发生
+    assert _events("guest_ip", "n184_prevB") == [(n, "committed")]  # 照常扣自身配额
     assert len(_events("guest_ip", "n184_prevA")) == a_events  # A 的账目不动
     assert db.get_quota_status("guest_ip", "n184_prevA")["committed"] == a_before["committed"]
 

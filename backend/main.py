@@ -159,7 +159,7 @@ class KundokuResponse(BaseModel):
     # 只回显原文 + 提示，避免输出乱插助词的“書き下し文”。
     text_type: str = "kanbun"   # "kanbun" | "kana" | "hentai"（N170 変体漢文/万葉仮名）
     note: str = ""
-    request_id: int = None      # NIGHT7: 落库后的请求 id（前端翻回链用）
+    request_id: Optional[int] = None  # NIGHT7: 落库后的请求 id（前端翻回链用）。N211: 落库失败时 request_id=None 不再 ValidationError 500。
     error: str = ""
 
 
@@ -586,6 +586,22 @@ def kundoku(
     t_req = _now_ms()
     seg = collections.defaultdict(float)
 
+    # N211: 跨主体/旧无主体记录的 prev_request_id 不再拒绝请求——预检失败
+    # 就地置 None 继续正常分流（warning 一行留痕）。此前漢文分支在预占前 400、
+    # kana/hentai 分支落库吞 ValueError 后 request_id=None：前端把 400 一律
+    # 映射成「白文が空か…」，KundokuResponse 又因必填 int 校验 500——同一
+    # 根因两个 P0（2027-01-01 线上审计实锤）。三分支共用此处一次校验；
+    # db 层 _assert_prev_request_allowed 规则不变（兜底仍在）。
+    if req.prev_request_id is not None:
+        try:
+            db.check_prev_request_owner(
+                req.prev_request_id,
+                user_id=(int(subject_id) if subject_type == "user" else None),
+                guest_subject_id=(subject_id if subject_type == "guest_ip" else None))
+        except ValueError as e:
+            logger.warning("N211: invalid prev_request_id ignored: %s", e)
+            req.prev_request_id = None
+
     # NIGHT3: 假名白文分流——假名文学文本（竹取物語等）与假名占多数的
     # 训读体/明治文书（候文）都不适用漢文訓読，不做二次插助词。
     if mode == "kana" or (mode == "auto" and (detect_text_type(text) == "kana" or detect_soro_bun(text))):
@@ -782,17 +798,7 @@ def kundoku(
     effective_chars = count_effective_chars(text)
     if effective_chars == 0:
         raise HTTPException(status_code=400, detail="白文が空です（空白のみ）。漢文を入力してください。")
-    # N184: 跨主体 prev_request_id（N162 拒绝规则）改在预占之前判定。此前要到落库
-    # 那一步（commit 之后）才 400，被拒绝的请求也照扣全额；现在先弹掉，预占根本
-    # 不发生，引擎也不白跑。kana / hentai 分支落库时吞掉 ValueError，维持原样。
-    if req.prev_request_id is not None:
-        try:
-            db.check_prev_request_owner(
-                req.prev_request_id,
-                user_id=(int(subject_id) if subject_type == "user" else None),
-                guest_subject_id=(subject_id if subject_type == "guest_ip" else None))
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
+    # N184 的跨主体 prev_request_id 预检块已上移到分流前（N211：无效置 None 继续）。
     event_key, q_limit, q_used, q_reset = db.reserve_quota(subject_type, subject_id, effective_chars)
     if event_key is None:
         raise HTTPException(status_code=429, detail={
